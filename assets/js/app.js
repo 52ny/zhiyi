@@ -684,6 +684,7 @@
     let rot = Number(Z.store.get('map.rot', HOME_ROT)) || HOME_ROT;
     let drag = null;
     let moved = 0;
+    let dragged = false;
 
     const apply = () => board.style.setProperty('--rot', rot + 'deg');
     apply();
@@ -732,7 +733,7 @@
     };
 
     tiles.forEach((tile) => tile.addEventListener('click', (e) => {
-      if (moved > 8) { moved = 0; return; }
+      if (dragged) return; // 只在“刚结束的那次拖动”里忽略点击，下一次轻点立即生效
       select(tile, e);
     }));
 
@@ -757,10 +758,17 @@
       drag = null;
       stage.classList.remove('grabbing');
       board.style.transition = '';
+      if (moved > 8) {
+        dragged = true;
+        // 点击事件紧随 pointerup 派发，清空放到下一轮事件循环，既挡住拖动带来的误触，又不影响下一次轻点
+        setTimeout(() => { dragged = false; }, 0);
+      }
+      moved = 0;
       Z.store.set('map.rot', rot);
     };
     stage.addEventListener('pointerup', endDrag);
     stage.addEventListener('pointercancel', endDrag);
+    stage.addEventListener('lostpointercapture', endDrag);
     stage.addEventListener('dblclick', (e) => {
       if (e.target.closest('button')) return;
       setRot(HOME_ROT);

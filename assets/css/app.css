@@ -1248,20 +1248,39 @@ body.focus-mode .doc-head, body.focus-mode .doc-tabs { display: none; }
 }
 
 /* toast */
-.toast-root { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 500; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
-.toast {
-  display: flex; align-items: center; gap: 8px;
-  padding: 9px 15px; border-radius: 99px;
-  background: var(--ink); color: var(--surface);
-  font-size: 12.5px; box-shadow: var(--shadow-lg);
-  animation: toastIn .25s var(--ease); max-width: min(560px, calc(100vw - 40px));
+.toast-root {
+  position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%); z-index: 500;
+  display: flex; flex-direction: column-reverse; align-items: center; gap: 8px;
+  width: max-content; max-width: calc(100vw - 28px);
+  pointer-events: none;
 }
-.toast .toast-ico { display: inline-flex; color: var(--accent); }
+.toast {
+  position: relative; overflow: hidden;
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 10px 15px 10px 13px; border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 92%, transparent);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  color: var(--surface);
+  font-size: 12.5px; line-height: 1.55; letter-spacing: .01em;
+  box-shadow: 0 12px 30px rgba(20, 30, 26, .22);
+  animation: toastIn .26s var(--ease);
+}
+.toast .toast-ico { display: inline-flex; margin-top: 1px; color: var(--accent); }
 .toast.error .toast-ico { color: var(--red); }
 .toast.ok .toast-ico { color: #6fcf97; }
+/* 进度线：让停留时长可见，也提示“还可以等多久” */
+.toast::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+  background: currentColor; opacity: .28; transform-origin: left center;
+  animation: toastTtl var(--ttl, 2600ms) linear forwards;
+}
 .toast.out { animation: toastOut .2s var(--ease) forwards; }
-@keyframes toastIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.toast.pulse { animation: toastPulse .3s var(--ease); }
+@keyframes toastIn { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
 @keyframes toastOut { to { opacity: 0; transform: translateY(8px); } }
+@keyframes toastPulse { 50% { transform: scale(1.035); } }
+@keyframes toastTtl { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 
 /* popover */
 .popover {
@@ -1617,7 +1636,7 @@ body {
   box-shadow: var(--shadow-md);
   perspective: 1400px;
   cursor: grab;
-  touch-action: none;
+  touch-action: pan-y;
 }
 .map-stage.grabbing { cursor: grabbing; }
 [data-theme="dark"] .map-stage {
@@ -1757,11 +1776,80 @@ body {
   .map-panel { position: static; }
 }
 @media (max-width: 640px) {
-  .map-head h1 { font-size: 24px; }
-  .map-stage { height: 290px; }
-  .map-board { --s: .52; }
-  .map-panel { padding: 18px; }
   .map-hint { display: none; }
+}
+
+/* ============================================================
+   触屏与提示打磨：点得准、反馈快、提示不挡路
+   ============================================================ */
+/* 去掉移动端灰块高亮，短按不再延迟 */
+a, button, .btn, .nav-item, .doc-card, [role="button"] { -webkit-tap-highlight-color: transparent; }
+button, .btn, .nav-item, .map-tile, .map-legend button { touch-action: manipulation; }
+.view { -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+
+/* 触屏没有 hover：取消悬浮位移，改为按下即抬起 */
+@media (hover: none) {
+  .doc-card:hover { transform: none; box-shadow: var(--shadow-sm); }
+  .doc-card:hover .doc-cover { transform: none; }
+  .nav-item:hover { background: transparent; }
+  .map-tile:hover .mt-lift { transform: none; }
+  .map-tile:active .mt-lift { transform: translateZ(24px) scale(1.02); transition-duration: .12s; }
+  .btn:active { transform: scale(.97); }
+  .map-legend button:active { background: var(--accent-soft); }
+}
+
+/* 手指尺寸：图标按钮不小于 36–40px，避免点空 */
+@media (pointer: coarse) {
+  .ghost-icon { width: 40px; height: 40px; }
+  .ghost-icon.tiny { width: 36px; height: 36px; }
+  .map-tools { padding: 6px; gap: 4px; }
+  .map-legend button { padding: 7px 13px; font-size: 12px; }
+  .map-tile .mt-face b { font-size: 13px; }
+  .toast { font-size: 13px; padding: 11px 16px 11px 14px; }
+}
+
+/* 键盘可见焦点：覆盖导航、功能地图与卡片 */
+.nav-item:focus-visible, .map-tile:focus-visible, .map-legend button:focus-visible,
+.doc-card:focus-visible, .toast:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: 3px;
+}
+
+/* 功能地图：再收一点细节 */
+.map-stage { box-shadow: var(--shadow-md), inset 0 0 70px color-mix(in srgb, var(--accent) 6%, transparent); }
+.map-tile .mt-ico {
+  width: 30px; height: 30px; border-radius: 9px; align-items: center; justify-content: center;
+  background: color-mix(in srgb, currentColor 13%, transparent); margin-bottom: 1px;
+}
+.map-tile.on .mt-face.f, .map-tile.on .mt-face.b { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.map-panel { position: relative; overflow: hidden; }
+.map-panel::before {
+  content: ''; position: absolute; inset: 0 0 auto 0; height: 3px;
+  background: linear-gradient(90deg, var(--accent), transparent 72%); opacity: .55;
+}
+.map-hint {
+  padding: 4px 10px; border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  border: 1px solid var(--line-soft);
+}
+
+@media (max-width: 640px) {
+  .view { padding-left: 18px; padding-right: 18px; padding-bottom: 48px; }
+  .map-stage { height: 300px; }
+  .map-board { --s: .54; }
+  .map-tools { top: 8px; right: 8px; }
+  .map-legend { left: 8px; bottom: 8px; }
+  .map-panel { padding: 18px 16px; }
+  .map-head h1 { font-size: 23px; }
+  .toast { max-width: calc(100vw - 24px); }
+}
+
+/* 减少动效：保留状态变化，去掉位移与进度线 */
+@media (prefers-reduced-motion: reduce) {
+  .toast, .toast.pulse, .toast.out { animation: none; }
+  .toast::after { display: none; }
+  .map-tile { animation: none; }
+  .map-board { transition: none; }
 }
 
 /* 打印：只保留正文 */

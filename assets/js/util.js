@@ -96,13 +96,41 @@ window.ZY = window.ZY || {};
     };
   };
 
-  Z.toast = function (msg, type = 'info', ms = 2800) {
+  const dismissed = new WeakSet();
+  function dismiss(el) {
+    if (!el || dismissed.has(el)) return;
+    dismissed.add(el);
+    clearTimeout(Number(el.dataset.timer || 0));
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 300);
+  }
+
+  Z.toast = function (msg, type = 'info', ms) {
     const root = Z.$('#toast-root');
+    if (!root) return null;
+    const text = String(msg == null ? '' : msg);
+    const live = Array.from(root.children).filter((n) => !n.classList.contains('out'));
+    const ttl = ms || Math.min(6000, Math.max(2200, 1200 + text.length * 90));
+    // 同一条消息在展示期内重复出现时，刷新已有提示而不是再叠一条
+    const same = live.find((n) => n.dataset.msg === text);
+    if (same) {
+      clearTimeout(Number(same.dataset.timer || 0));
+      same.dataset.timer = String(setTimeout(() => dismiss(same), ttl));
+      same.style.setProperty('--ttl', ttl + 'ms');
+      same.classList.remove('pulse');
+      void same.offsetWidth; // 重启动画
+      same.classList.add('pulse');
+      return same;
+    }
+    // 最多同时保留 3 条，避免遮住界面
+    live.slice(0, Math.max(0, live.length - 2)).forEach(dismiss);
     const el = document.createElement('div');
     el.className = 'toast ' + type;
-    el.innerHTML = `<span class="toast-ico">${Z.icon(type === 'error' ? 'info' : type === 'ok' ? 'check-circle' : 'sparkle')}</span><span>${Z.esc(msg)}</span>`;
+    el.dataset.msg = text;
+    el.style.setProperty('--ttl', ttl + 'ms');
+    el.innerHTML = `<span class="toast-ico">${Z.icon(type === 'error' ? 'info' : type === 'ok' ? 'check-circle' : 'sparkle')}</span><span>${Z.esc(text)}</span>`;
     root.appendChild(el);
-    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 320); }, ms);
+    el.dataset.timer = String(setTimeout(() => dismiss(el), ttl));
     return el;
   };
 

@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#176b5b">
 <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
-<link rel="stylesheet" href="assets/css/app.css?v=20261128">
+<link rel="stylesheet" href="assets/css/app.css?v=20261129">
 </head>
 <body>
 <div class="app" id="app">
@@ -51,7 +51,7 @@
 </div>
 
 <div id="modal-root"></div>
-<div id="toast-root" class="toast-root"></div>
+<div id="toast-root" class="toast-root" role="status" aria-live="polite" aria-atomic="false"></div>
 <div id="popover" class="popover" hidden></div>
 <div id="busy" class="busy" hidden><div class="busy-card"><div class="spinner"></div><strong id="busy-title">处理中…</strong><span id="busy-sub">请稍候</span><div class="busy-bar"><i id="busy-fill"></i></div><button class="btn ghost small" id="busy-cancel" hidden>取消</button></div></div>
 <div id="drop-veil" class="drop-veil" hidden><div><span data-ico="upload"></span><strong>松开即可导入</strong><em>PDF · 图片 · Word · PPT · Markdown · TXT</em></div></div>
@@ -59,6 +59,6 @@
 <script src="assets/vendor/pdfjs/pdf.min.js"></script>
 <script src="assets/vendor/mammoth.browser.min.js"></script>
 <script src="assets/vendor/jszip.min.js"></script>
-<script type="module" src="src/main.js?v=20261128"></script>
+<script type="module" src="src/main.js?v=20261129"></script>
 </body>
 </html>
