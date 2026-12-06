@@ -49,9 +49,18 @@
   function setTheme(t) { Z.store.set('theme', t); applyTheme(); }
   function setPalette(p) { Z.store.set('palette', p); applyTheme(); }
 
+  // 站点内置连接配置（assets/js/config.js）优先；本机保存的值作为覆盖
+  function sbCfg() {
+    const built = window.ZY_CONFIG || {};
+    const local = Z.store.get('supabase', {}) || {};
+    const url = String(built.supabaseUrl || local.url || '').trim();
+    const key = String(built.supabaseAnonKey || local.key || '').trim();
+    return { url, key, builtin: !!(built.supabaseUrl && built.supabaseAnonKey) };
+  }
+
   /** 侧栏登录入口：显示当前账号或“登录 / 注册” */
   function updateAuthEntry() {
-    const s = Z.Auth ? Z.Auth.create(Z.store.get('supabase', {})).session() : null;
+    const s = Z.Auth ? Z.Auth.create(sbCfg()).session() : null;
     const text = s && s.user ? (s.user.email || '').split('@')[0] : '登录 / 注册';
     const rail = Z.$('#rail-auth-label');
     if (rail) rail.textContent = text;
@@ -1165,14 +1174,14 @@
 
   /* ================= 独立登录页 ================= */
   function renderAuth(view) {
-    const sb = Z.store.get('supabase', {});
+    const sb = sbCfg();
     const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     let mode = 'login';
     let captcha = '';
 
     const readCfg = () => {
-      const c = Z.store.get('supabase', {});
-      return { url: (c.url || '').trim(), key: (c.key || '').trim() };
+      const c = sbCfg();
+      return { url: c.url, key: c.key };
     };
     const status = (t) => { const el = Z.$('#auth-status', view); if (el) el.textContent = t || ''; };
 
@@ -1352,7 +1361,7 @@
     const zhVoices = voices.filter((v) => (v.lang || '').toLowerCase().startsWith('zh'));
     const enVoices = voices.filter((v) => (v.lang || '').toLowerCase().startsWith('en'));
     const demoMode = Z.store.get('demoMode', false);
-    const sb = Z.store.get('supabase', {});
+    const sb = sbCfg();
     const authSession = Z.Auth ? Z.Auth.create(sb).session() : null;
 
     view.innerHTML = `<div class="settings">
@@ -1468,16 +1477,17 @@
       </section>
 
       <section class="set-card">
-        <div class="set-title"><span class="set-ico">${Z.icon('key')}</span><div><h3>账号与同步（可选）</h3><p>在此填写项目 URL 与 anon key；未配置时保持纯本地。</p></div></div>
+        <div class="set-title"><span class="set-ico">${Z.icon('key')}</span><div><h3>账号与同步（可选）</h3><p>${sb.builtin ? '站点已内置云端连接，无需填写。' : '在此填写项目 URL 与 anon key；未配置时保持纯本地。'}</p></div></div>
         <div class="set-grid">
+          ${sb.builtin ? `<div class="auth-note span2">已内置连接：${Z.esc(sb.url.replace(/^https?:\/\//, ''))} · 登录后自动同步</div>` : `
           <label>项目 URL<input class="input" id="sb-url" value="${Z.esc(sb.url || '')}" placeholder="https://xxx.supabase.co"></label>
-          <label>项目密钥（anon key）<input class="input" id="sb-key" type="password" value="${Z.esc(sb.key || '')}" placeholder="eyJhbGciOi..."></label>
+          <label>项目密钥（anon key）<input class="input" id="sb-key" type="password" value="${Z.esc(sb.key || '')}" placeholder="eyJhbGciOi..."></label>`}
           <label>邮箱<input class="input" id="auth-email" placeholder="you@example.com"></label>
           <label>密码<input class="input" id="auth-pass" type="password" placeholder="至少 6 位"></label>
           <label>验证码<input class="input" id="auth-code" placeholder="邮箱收到的 6 位数字"></label>
         </div>
         <div class="set-actions">
-          <button class="btn ghost small" id="sb-save">${Z.icon('key')}保存连接配置</button>
+          ${sb.builtin ? '' : `<button class="btn ghost small" id="sb-save">${Z.icon('key')}保存连接配置</button>`}
           <button class="btn ghost small" id="auth-signup">注册</button>
           <button class="btn primary small" id="auth-login">登录</button>
           <button class="btn ghost small" id="auth-send-code">发送验证码</button>
@@ -1635,10 +1645,15 @@
     });
     Z.$('#data-import-btn').addEventListener('click', () => Z.$('#data-file').click());
     Z.$('#demo-toggle')?.addEventListener('change', (e) => setDemoMode(e.target.checked));
-    // 账号：配置 Supabase 后可注册/密码登录/邮箱验证码登录
+    // 账号：站点内置连接优先，未内置时才读取本页表单
+    const cfgFromForm = () => {
+      const b = sbCfg();
+      if (b.builtin) return { url: b.url, key: b.key };
+      return { url: Z.$('#sb-url')?.value.trim() || '', key: Z.$('#sb-key')?.value.trim() || '' };
+    };
     const readSb = () => {
-      const cfg = { url: Z.$('#sb-url').value.trim(), key: Z.$('#sb-key').value.trim() };
-      Z.store.set('supabase', cfg);
+      const cfg = cfgFromForm();
+      if (!sbCfg().builtin) Z.store.set('supabase', cfg);
       return Z.Auth.create(cfg);
     };
     const authStatus = (t) => { const el = Z.$('#auth-status'); if (el) el.textContent = t; };
@@ -1654,11 +1669,13 @@
       return merged.length;
     };
     const authRun = async (fn) => {
-      try { const cfgBase = { url: Z.$('#sb-url').value.trim(), key: Z.$('#sb-key').value.trim() }; await fn(Z.Auth.create(cfgBase), cfgBase); Z.toast('操作成功', 'ok'); updateAuthEntry(); refresh(); }
+      try { const cfgBase = cfgFromForm(); await fn(Z.Auth.create(cfgBase), cfgBase); Z.toast('操作成功', 'ok'); updateAuthEntry(); refresh(); }
       catch (e) { authStatus('失败：' + e.message); Z.toast(e.message, 'error', 4000); }
     };
     Z.$('#sb-save')?.addEventListener('click', () => {
-      const cfg = { url: Z.$('#sb-url').value.trim(), key: Z.$('#sb-key').value.trim() };
+      const b = sbCfg();
+      if (b.builtin) { Z.toast('站点已内置连接，无需配置', 'ok'); return; }
+      const cfg = cfgFromForm();
       if (!cfg.url || !cfg.key) { authStatus('URL 与 anon key 都需要填写'); Z.toast('两项都需要填写', 'error'); return; }
       if (!/^https?:\/\//i.test(cfg.url)) { authStatus('项目 URL 需以 https:// 开头'); return; }
       Z.store.set('supabase', cfg);

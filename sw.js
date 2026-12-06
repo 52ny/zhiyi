@@ -1,9 +1,10 @@
 /* 知忆 · Service Worker：静态资源缓存优先，页面导航网络优先 */
-const CACHE = 'zhiyi-v21';
+const CACHE = 'zhiyi-v22';
 const CORE = [
   './',
   './index.html',
   './manifest.webmanifest',
+  './assets/js/config.js',
   './src/main.js',
   './assets/css/app.css',
   './assets/js/util.js',
