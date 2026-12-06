@@ -347,6 +347,8 @@
       </section>
       <a class="home-ins" href="#/insights">${Z.icon('chart')} 复盘：未来 7 天到期、最该回看的资料与今日目标 <span>→</span></a>
 
+      <section class="daily-slot" id="daily-slot"></section>
+
       <section class="study-space">
         <div class="ss-card">
           <h3>今天感觉怎么样？</h3>
@@ -398,6 +400,7 @@
     </div>`;
 
     Z.hydrateIcons(view);
+    Z.Daily?.mount(Z.$('#daily-slot', view));
     Z.$$('[data-import]', view).forEach((b) => b.addEventListener('click', openImport));
     Z.$('#home-review', view)?.addEventListener('click', () => {
       Z.Review.startSession(docs);

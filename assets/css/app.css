@@ -2067,6 +2067,63 @@ body.peek-open { overflow: hidden; }
 }
 
 /* ============================================================
+   每日一问
+   ============================================================ */
+.daily-slot { margin: 16px 0 4px; }
+.daily {
+  position: relative; padding: 20px 22px; border-radius: var(--radius-lg);
+  background: linear-gradient(165deg, color-mix(in srgb, var(--accent) 6%, var(--surface)), var(--surface) 60%);
+  border: 1px solid var(--line); box-shadow: var(--shadow-sm);
+}
+.daily::before {
+  content: ''; position: absolute; left: 0; top: 18px; bottom: 18px; width: 3px;
+  border-radius: 0 3px 3px 0; background: linear-gradient(180deg, var(--accent), transparent); opacity: .5;
+}
+.daily-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.daily-meta { font-size: 11px; color: var(--ink-3); }
+.daily-q { margin: 0 0 14px; font-family: var(--font-serif); font-size: 19px; line-height: 1.55; color: var(--ink); }
+.daily-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.daily-opt {
+  display: flex; align-items: center; gap: 10px; text-align: left; cursor: pointer;
+  padding: 10px 12px; border-radius: 11px; border: 1px solid var(--line); background: var(--surface);
+  color: var(--ink-2); font-size: 12.8px; line-height: 1.5;
+  transition: border-color .18s var(--ease), background .18s var(--ease), transform .12s var(--ease);
+}
+.daily-opt b {
+  flex: 0 0 auto; width: 20px; height: 20px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--surface-2); color: var(--ink-3); font-size: 11px;
+}
+.daily-opt:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); transform: translateY(-1px); }
+.daily-opt:active:not(:disabled) { transform: scale(.99); }
+.daily-opt.right { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-2); }
+.daily-opt.right b { background: var(--accent); color: var(--accent-ink); }
+.daily-opt.wrong { border-color: color-mix(in srgb, var(--red) 55%, var(--line)); background: var(--red-soft); color: var(--red); }
+.daily-opt.wrong b { background: var(--red); color: #fff; }
+.daily-opt.dim { opacity: .5; }
+.daily-hint { margin: 12px 0 0; font-size: 11px; color: var(--ink-3); }
+.daily-result { animation: mp-in .3s var(--ease); }
+.daily-verdict { margin: 0 0 10px; font-size: 12.5px; font-weight: 600; }
+.daily-result.ok .daily-verdict { color: var(--accent-2); }
+.daily-result.no .daily-verdict { color: var(--red); }
+.daily-card {
+  position: relative; padding: 14px 16px; border-radius: 12px;
+  background: var(--surface-2); border: 1px solid var(--line-soft);
+}
+.daily-card p { margin: 6px 0 10px; font-size: 12.8px; line-height: 1.85; color: var(--ink-2); }
+.daily-tag {
+  font-size: 10.5px; padding: 2px 8px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--line); color: var(--ink-3);
+}
+.daily-source { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 11px; color: var(--ink-3); }
+.daily-source span { display: inline-flex; align-items: center; gap: 5px; }
+.daily-source .ico { width: 13px; height: 13px; }
+@media (max-width: 720px) {
+  .daily { padding: 16px; }
+  .daily-opts { grid-template-columns: 1fr; }
+  .daily-q { font-size: 17px; }
+}
+
+/* ============================================================
    开场欢迎页：本地 Canvas 绘制的“光圈之眼”，无外部素材
    ============================================================ */
 body.welcome-open { overflow: hidden; }
