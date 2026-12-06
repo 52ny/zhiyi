@@ -1166,52 +1166,179 @@
   /* ================= 独立登录页 ================= */
   function renderAuth(view) {
     const sb = Z.store.get('supabase', {});
-    const sess = Z.Auth ? Z.Auth.create(sb).session() : null;
-    view.innerHTML = `<div class="auth-page"><div class="auth-card">
-      <a class="back-link" href="#/home">← 返回首页</a>
-      <span class="eyebrow">ZHIYI ACCOUNT</span>
-      <h1>${sess && sess.user ? '欢迎回来' : '登录 / 注册'}</h1>
-      <p class="auth-sub">${sess && sess.user ? Z.esc(sess.user.email || '') + ' · 资料将同步到你的云端' : '登录后可跨设备同步资料与复习进度'}</p>
-      <label>项目 URL<input class="input" id="sb-url" value="${Z.esc(sb.url || '')}" placeholder="https://xxx.supabase.co"></label>
-      <label>项目密钥（anon key）<input class="input" id="sb-key" type="password" value="${Z.esc(sb.key || '')}" placeholder="eyJhbGciOi..."></label>
-      <label>邮箱<input class="input" id="auth-email" placeholder="you@example.com"></label>
-      <label>密码<input class="input" id="auth-pass" type="password" placeholder="至少 6 位"></label>
-      <label>验证码（可选）<input class="input" id="auth-code" placeholder="邮箱收到的 6 位数字"></label>
-      <button class="btn sage" id="auth-login">登录</button>
-      <div class="auth-links">
-        <button id="auth-signup">注册账号</button>
-        <button id="auth-forgot">忘记密码？</button>
-      </div>
-      <div class="auth-links">
-        <button id="auth-send-code">用验证码登录</button>
-        <button id="auth-code-verify">验证码已收到</button>
-      </div>
-      <div class="set-status" id="auth-status">${sess && sess.user ? '已登录' : '未登录'}</div>
-      ${sess && sess.user ? '<button class="btn ghost small" id="auth-logout" style="width:100%;margin-top:10px">退出登录</button>' : ''}
-    </div></div>`;
-    const cfg = () => ({ url: Z.$('#sb-url').value.trim(), key: Z.$('#sb-key').value.trim() });
-    const status = (t) => { const el = Z.$('#auth-status'); if (el) el.textContent = t; };
-    const run = async (fn) => {
-      try { const c = cfg(); Z.store.set('supabase', c); await fn(Z.Auth.create(c)); updateAuthEntry(); Z.toast('操作成功', 'ok'); }
-      catch (e) { status('失败：' + e.message); Z.toast(e.message, 'error', 4000); }
+    const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    let mode = 'login';
+    let captcha = '';
+
+    const readCfg = () => {
+      const c = Z.store.get('supabase', {});
+      return { url: (c.url || '').trim(), key: (c.key || '').trim() };
     };
-    Z.$('#auth-login')?.addEventListener('click', () => run(async (a) => { const s = await a.signIn(Z.$('#auth-email').value.trim(), Z.$('#auth-pass').value); status('已登录：' + (s.user?.email || '')); location.hash = '#/home'; }));
-    Z.$('#auth-signup')?.addEventListener('click', () => run(async (a) => {
-      const email = Z.$('#auth-email').value.trim();
-      const pass = Z.$('#auth-pass').value;
-      if (pass.length < 6) throw new Error('密码至少 6 位');
-      await a.signUp(email, pass);
-      status('注册成功，请查收确认邮件');
-    }));
-    Z.$('#auth-forgot')?.addEventListener('click', () => run(async (a) => {
-      const email = Z.$('#auth-email').value.trim();
-      if (!email) throw new Error('请先填写邮箱');
-      await a.resetPassword(email);
-      status('重置邮件已发送，请查收邮箱');
-    }));
-    Z.$('#auth-send-code')?.addEventListener('click', () => run(async (a) => { await a.sendCode(Z.$('#auth-email').value.trim()); status('验证码已发送，请查收邮箱'); }));
-    Z.$('#auth-code-verify')?.addEventListener('click', () => run(async (a) => { const s = await a.verifyCode(Z.$('#auth-email').value.trim(), Z.$('#auth-code').value.trim()); status('已登录：' + (s.user?.email || '')); location.hash = '#/home'; }));
-    Z.$('#auth-logout')?.addEventListener('click', () => { Z.Auth.create(cfg()).signOut(); updateAuthEntry(); renderAuth(view); });
+    const status = (t) => { const el = Z.$('#auth-status', view); if (el) el.textContent = t || ''; };
+
+    function drawCaptcha() {
+      const cv = Z.$('#cap-canvas', view);
+      if (!cv) return;
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      captcha = Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+      const css = getComputedStyle(document.documentElement);
+      const bg = css.getPropertyValue('--surface-2').trim() || '#f1eee6';
+      const ink = css.getPropertyValue('--ink').trim() || '#2a3138';
+      const accent = css.getPropertyValue('--accent').trim() || '#176b5b';
+      const g = cv.getContext('2d');
+      const w = cv.width, h = cv.height;
+      g.clearRect(0, 0, w, h);
+      g.fillStyle = bg;
+      g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 3; i++) {
+        g.globalAlpha = .18;
+        g.strokeStyle = i % 2 ? accent : ink;
+        g.beginPath();
+        g.moveTo(Math.random() * w, Math.random() * h);
+        g.lineTo(Math.random() * w, Math.random() * h);
+        g.stroke();
+      }
+      g.globalAlpha = 1;
+      for (let i = 0; i < 4; i++) {
+        g.save();
+        g.translate(20 + i * 27, h / 2 + 8);
+        g.rotate((Math.random() - 0.5) * 0.45);
+        g.font = 'bold 22px "Microsoft YaHei", sans-serif';
+        g.fillStyle = i % 2 ? accent : ink;
+        g.fillText(captcha[i], 0, 0);
+        g.restore();
+      }
+      g.fillStyle = 'rgba(0,0,0,.12)';
+      for (let i = 0; i < 22; i++) g.fillRect(Math.random() * w, Math.random() * h, 1.6, 1.6);
+    }
+
+    async function run(fn) {
+      const c = readCfg();
+      if (!c.url || !c.key) {
+        status('尚未配置云端连接，请到「设置」填写 Supabase URL 与 anon key');
+        Z.toast('请先到设置页配置云端连接', 'error', 4200);
+        return;
+      }
+      if (!/^https?:\/\//i.test(c.url)) {
+        status('项目 URL 需以 https:// 开头，请到设置页检查');
+        return;
+      }
+      try {
+        await fn(Z.Auth.create(c));
+        updateAuthEntry();
+      } catch (e) {
+        status('失败：' + e.message);
+        Z.toast(e.message, 'error', 4200);
+      }
+    }
+
+    const paint = () => {
+      let sess = null;
+      try { sess = Z.Auth ? Z.Auth.create(sb).session() : null; } catch (e) { sess = null; }
+      const signed = !!(sess && sess.user);
+      const title = mode === 'signup' ? '注册账号' : mode === 'forgot' ? '找回密码' : '登录';
+      const sub = signed
+        ? `${Z.esc(sess.user.email || '')} · 资料将同步到你的云端`
+        : mode === 'signup' ? '用邮箱注册，注册后即可跨设备同步'
+          : mode === 'forgot' ? '填写注册邮箱，我们会发送重置链接'
+            : '登录后可跨设备同步资料与复习进度';
+      const action = mode === 'signup' ? '注册' : mode === 'forgot' ? '发送重置邮件' : '登录';
+
+      view.innerHTML = `<div class="auth-page"><div class="auth-card">
+        <a class="back-link" href="#/home">← 返回首页</a>
+        <span class="eyebrow">ZHIYI ACCOUNT</span>
+        <h1>${title}</h1>
+        <p class="auth-sub">${sub}</p>
+
+        ${mode === 'forgot' ? '' : `<div class="auth-tabs" role="tablist">
+          <button type="button" data-mode="login" class="${mode === 'login' ? 'on' : ''}">登录</button>
+          <button type="button" data-mode="signup" class="${mode === 'signup' ? 'on' : ''}">注册</button>
+        </div>`}
+
+        <label>账号（邮箱）<input class="input" id="auth-email" type="email" autocomplete="email" placeholder="you@example.com"></label>
+        ${mode === 'forgot' ? '' : `<label>密码<input class="input" id="auth-pass" type="password" autocomplete="${mode === 'signup' ? 'new-password' : 'current-password'}" placeholder="至少 6 位"></label>`}
+        ${mode === 'signup' ? `<label>图形验证码
+          <div class="cap-row">
+            <canvas id="cap-canvas" width="132" height="44" role="img" aria-label="图形验证码，点击可换一张"></canvas>
+            <button type="button" class="link-btn" id="cap-refresh">换一张</button>
+          </div>
+          <input class="input" id="auth-cap" maxlength="4" autocomplete="off" placeholder="输入右侧 4 位字符">
+        </label>` : ''}
+
+        <button class="btn sage" id="auth-submit">${action}</button>
+        <div class="auth-links">
+          ${mode === 'login' ? '<button type="button" id="auth-forgot">忘记密码？</button><span></span>' : '<button type="button" id="auth-back">← 返回登录</button><span></span>'}
+        </div>
+        <div class="auth-status" id="auth-status">${signed ? '已登录' : '未登录'}</div>
+        ${sb.url && sb.key ? '' : '<div class="auth-note">尚未配置云端连接 · <a href="#/settings">去设置填写 Supabase URL 与 anon key</a></div>'}
+
+        ${signed ? '<button class="btn ghost small" id="auth-logout" style="width:100%;margin-top:10px">退出登录</button>' : ''}
+      </div></div>`;
+
+      Z.$$('[data-mode]', view).forEach((b) => b.addEventListener('click', () => { mode = b.dataset.mode; paint(); }));
+      Z.$('#auth-forgot', view)?.addEventListener('click', () => { mode = 'forgot'; paint(); });
+      Z.$('#auth-back', view)?.addEventListener('click', () => { mode = 'login'; paint(); });
+      Z.$('#cap-canvas', view)?.addEventListener('click', drawCaptcha);
+      Z.$('#cap-refresh', view)?.addEventListener('click', drawCaptcha);
+
+      Z.$('#auth-submit', view)?.addEventListener('click', async () => {
+        const email = (Z.$('#auth-email', view)?.value || '').trim();
+        const pass = Z.$('#auth-pass', view)?.value || '';
+        if (!EMAIL_RE.test(email)) { status('请填写正确的邮箱'); Z.toast('请填写正确的邮箱', 'error'); return; }
+        if (mode !== 'forgot' && pass.length < 6) { status('密码至少 6 位'); Z.toast('密码至少 6 位', 'error'); return; }
+        if (mode === 'signup') {
+          const typed = (Z.$('#auth-cap', view)?.value || '').trim().toUpperCase();
+          if (!typed || typed !== captcha) {
+            status('图形验证码不正确');
+            Z.toast('验证码不正确，已换一张', 'error');
+            drawCaptcha();
+            Z.$('#auth-cap', view).value = '';
+            return;
+          }
+        }
+        if (mode === 'login') {
+          await run(async (a) => {
+            const s = await a.signIn(email, pass);
+            status('已登录：' + (s.user?.email || ''));
+            Z.toast('登录成功', 'ok');
+            location.hash = '#/home';
+          });
+          return;
+        }
+        if (mode === 'signup') {
+          await run(async (a) => {
+            await a.signUp(email, pass);
+            status('注册成功，请查看邮箱确认，或直接登录');
+            Z.toast('注册成功', 'ok');
+            mode = 'login';
+            paint();
+            status('注册成功，请查看邮箱确认，或直接登录');
+          });
+          return;
+        }
+        await run(async (a) => {
+          await a.resetPassword(email);
+          status('重置邮件已发送，请查收邮箱');
+          Z.toast('重置邮件已发送', 'ok');
+        });
+      });
+
+      Z.$$('#auth-email, #auth-pass, #auth-cap', view).forEach((el) => {
+        el.addEventListener('keydown', (e) => { if (e.key === 'Enter') Z.$('#auth-submit', view)?.click(); });
+      });
+
+      Z.$('#auth-logout', view)?.addEventListener('click', () => {
+        try { Z.Auth.create(readCfg()).signOut(); } catch (e) {}
+        updateAuthEntry();
+        paint();
+        status('已退出登录');
+      });
+
+      if (mode === 'signup') drawCaptcha();
+      setTimeout(() => Z.$('#auth-email', view)?.focus(), 80);
+    };
+
+    paint();
   }
 
   /* ================= 设置 ================= */
@@ -1341,7 +1468,7 @@
       </section>
 
       <section class="set-card">
-        <div class="set-title"><span class="set-ico">${Z.icon('key')}</span><div><h3>账号与同步（可选）</h3><p>邮箱密码或验证码登录；未配置时保持纯本地。</p></div></div>
+        <div class="set-title"><span class="set-ico">${Z.icon('key')}</span><div><h3>账号与同步（可选）</h3><p>在此填写项目 URL 与 anon key；未配置时保持纯本地。</p></div></div>
         <div class="set-grid">
           <label>项目 URL<input class="input" id="sb-url" value="${Z.esc(sb.url || '')}" placeholder="https://xxx.supabase.co"></label>
           <label>项目密钥（anon key）<input class="input" id="sb-key" type="password" value="${Z.esc(sb.key || '')}" placeholder="eyJhbGciOi..."></label>
@@ -1350,6 +1477,7 @@
           <label>验证码<input class="input" id="auth-code" placeholder="邮箱收到的 6 位数字"></label>
         </div>
         <div class="set-actions">
+          <button class="btn ghost small" id="sb-save">${Z.icon('key')}保存连接配置</button>
           <button class="btn ghost small" id="auth-signup">注册</button>
           <button class="btn primary small" id="auth-login">登录</button>
           <button class="btn ghost small" id="auth-send-code">发送验证码</button>
@@ -1529,6 +1657,14 @@
       try { const cfgBase = { url: Z.$('#sb-url').value.trim(), key: Z.$('#sb-key').value.trim() }; await fn(Z.Auth.create(cfgBase), cfgBase); Z.toast('操作成功', 'ok'); updateAuthEntry(); refresh(); }
       catch (e) { authStatus('失败：' + e.message); Z.toast(e.message, 'error', 4000); }
     };
+    Z.$('#sb-save')?.addEventListener('click', () => {
+      const cfg = { url: Z.$('#sb-url').value.trim(), key: Z.$('#sb-key').value.trim() };
+      if (!cfg.url || !cfg.key) { authStatus('URL 与 anon key 都需要填写'); Z.toast('两项都需要填写', 'error'); return; }
+      if (!/^https?:\/\//i.test(cfg.url)) { authStatus('项目 URL 需以 https:// 开头'); return; }
+      Z.store.set('supabase', cfg);
+      authStatus('连接配置已保存，可在登录页使用');
+      Z.toast('连接配置已保存', 'ok');
+    });
     Z.$('#auth-signup')?.addEventListener('click', () => authRun(async (a) => { await a.signUp(Z.$('#auth-email').value.trim(), Z.$('#auth-pass').value); authStatus('注册成功，请查收确认邮件或直接登录'); }));
     Z.$('#auth-login')?.addEventListener('click', () => authRun(async (a, cfgBase) => { const s = await a.signIn(Z.$('#auth-email').value.trim(), Z.$('#auth-pass').value); authStatus('已登录：' + (s.user?.email || '')); await syncNow(a, cfgBase); authStatus('已登录并同步：' + (s.user?.email || '')); }));
     Z.$('#auth-send-code')?.addEventListener('click', () => authRun(async (a) => { await a.sendCode(Z.$('#auth-email').value.trim()); authStatus('验证码已发送，请查收邮箱'); }));
