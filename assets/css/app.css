@@ -2002,6 +2002,90 @@ button, .btn, .nav-item, .map-tile, .map-legend button { touch-action: manipulat
   .map-board { transition: none; }
 }
 
+/* ============================================================
+   开场欢迎页：本地 Canvas 绘制的“光圈之眼”，无外部素材
+   ============================================================ */
+body.welcome-open { overflow: hidden; }
+.welcome {
+  position: fixed; inset: 0; z-index: 900; overflow: hidden;
+  background: radial-gradient(120% 90% at 70% 46%, #0e2f28 0%, #081814 46%, #050c0a 100%);
+  color: #e9f3ec; opacity: 1; transition: opacity .5s var(--ease);
+  animation: welcomeIn .6s var(--ease);
+}
+@keyframes welcomeIn { from { opacity: 0; } }
+.welcome.out { opacity: 0; pointer-events: none; }
+.welcome::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(60% 60% at 70% 46%, rgba(127, 224, 195, .12), transparent 70%),
+    linear-gradient(180deg, rgba(4, 10, 8, .55), transparent 30%, transparent 70%, rgba(4, 10, 8, .6));
+}
+.welcome::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .45;
+  background-image: radial-gradient(rgba(255, 255, 255, .05) 1px, transparent 1px);
+  background-size: 3px 3px; mix-blend-mode: overlay;
+}
+.welcome canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.welcome-inner {
+  position: relative; z-index: 2; height: 100%; max-width: 620px;
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
+  gap: 16px; padding: 0 6vw 0 7vw;
+}
+.welcome-kicker {
+  font-size: 11px; letter-spacing: .28em; font-weight: 600; color: #7fe0c3;
+  opacity: 0; animation: wUp .7s .25s var(--ease) forwards;
+}
+.welcome h1 {
+  margin: 0; font-family: var(--font-serif); font-size: clamp(28px, 3.6vw, 46px);
+  line-height: 1.32; color: #f2fbf5; letter-spacing: .01em; text-wrap: balance;
+  opacity: 0; animation: wUp .8s .4s var(--ease) forwards;
+}
+.welcome h1 em { font-style: normal; color: #8ff0d2; }
+.welcome p {
+  margin: 0; font-size: 14px; color: rgba(233, 243, 236, .72);
+  opacity: 0; animation: wUp .8s .55s var(--ease) forwards;
+}
+.welcome-enter {
+  margin-top: 16px; display: inline-flex; align-items: center; gap: 10px;
+  height: 46px; padding: 0 24px; border-radius: 999px; cursor: pointer;
+  background: rgba(127, 224, 195, .1); border: 1px solid rgba(127, 224, 195, .55);
+  color: #d9fff2; font-size: 14px; letter-spacing: .04em;
+  box-shadow: inset 0 0 22px rgba(127, 224, 195, .08);
+  transition: background .2s var(--ease), box-shadow .3s var(--ease), transform .2s var(--ease);
+  opacity: 0; animation: wUp .8s .75s var(--ease) forwards;
+}
+.welcome-enter:hover {
+  background: rgba(127, 224, 195, .2);
+  box-shadow: 0 0 30px rgba(127, 224, 195, .28), inset 0 0 26px rgba(127, 224, 195, .14);
+}
+.welcome-enter:active { transform: scale(.98); }
+.welcome-enter span { transition: transform .2s var(--ease); }
+.welcome-enter:hover span { transform: translateX(4px); }
+.welcome-foot {
+  margin-top: 6px; font-size: 11.5px; color: rgba(233, 243, 236, .38);
+  opacity: 0; animation: wUp .8s .9s var(--ease) forwards;
+}
+@keyframes wUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.welcome-bar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 2px; z-index: 3;
+  background: rgba(127, 224, 195, .14);
+}
+.welcome-bar b {
+  display: block; height: 100%; transform-origin: left center;
+  background: linear-gradient(90deg, #7fe0c3, #c8ffe9);
+  animation: wBar 3.8s linear forwards;
+}
+@keyframes wBar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (max-width: 720px) {
+  .welcome-inner { justify-content: flex-end; max-width: none; padding: 0 22px 12vh; }
+  .welcome h1 { font-size: 27px; }
+  .welcome p { font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome-inner > * { animation: none !important; opacity: 1 !important; }
+  .welcome-bar b { animation: none; opacity: .4; }
+}
+
 /* 打印：只保留正文 */
 @media print {
   .rail, .topbar, .reader-controls, .reader-side, .doc-tabs, .blk-tools, .tts-player, .selbar, .demo-bar { display: none !important; }

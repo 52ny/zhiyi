@@ -1885,6 +1885,210 @@
     Z.$('#top-auth')?.addEventListener('click', goAuth);
   }
 
+  /* ================= 开场欢迎页（纯本地 Canvas，离线可动） ================= */
+  function initWelcome() {
+    const q = new URLSearchParams(location.search);
+    const force = q.get('welcome') === '1';
+    const demo = q.get('demo') === '1' || Z.store.get('demoMode', false);
+    if (!force && !demo && Z.store.get('welcome.seen', false)) return;
+
+    const wrap = document.createElement('div');
+    wrap.className = 'welcome';
+    wrap.id = 'welcome';
+    wrap.innerHTML = `<canvas id="welcome-canvas" aria-hidden="true"></canvas>
+      <div class="welcome-inner">
+        <span class="welcome-kicker">ZHIYI · RECALL STUDIO</span>
+        <h1>把资料，<em>变成记得住的知识</em>。</h1>
+        <p>导入 → 理解 → 练习 → 复习，全部留在本机。</p>
+        <button class="welcome-enter" id="welcome-enter">进入文库 <span>→</span></button>
+        <div class="welcome-foot">按 Esc 或点击空白处跳过</div>
+      </div>
+      <i class="welcome-bar"><b></b></i>`;
+    document.body.appendChild(wrap);
+    document.body.classList.add('welcome-open');
+
+    const cv = Z.$('#welcome-canvas', wrap);
+    const ctx = cv.getContext('2d');
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let W = 0, H = 0, raf = 0, start = performance.now(), closed = false;
+    let px = 0, py = 0;
+    const parts = Array.from({ length: 64 }, () => ({
+      x: Math.random(), y: Math.random(), r: .4 + Math.random() * 1.5,
+      s: .00004 + Math.random() * .0001, a: .08 + Math.random() * .3
+    }));
+
+    const resize = () => {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      W = wrap.clientWidth; H = wrap.clientHeight;
+      cv.width = Math.floor(W * dpr); cv.height = Math.floor(H * dpr);
+      cv.style.width = W + 'px'; cv.style.height = H + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    const ease = (x) => 1 - Math.pow(1 - x, 3);
+
+    function draw(now) {
+      const t = now - start;
+      const open = reduce ? 1 : ease(Math.min(1, Math.max(0, (t - 180) / 1250)));
+      const small = W < 720;
+      const cx = (small ? W * 0.5 : W * 0.66) + px;
+      const cy = (small ? H * 0.34 : H * 0.5) + py;
+      const R = Math.min(W, H) * (small ? 0.3 : 0.235);
+
+      ctx.clearRect(0, 0, W, H);
+
+      // 底层网格（缓慢漂移）
+      ctx.save();
+      ctx.globalAlpha = .14;
+      ctx.strokeStyle = '#7fe0c3';
+      ctx.lineWidth = .6;
+      const gap = 64;
+      const drift = reduce ? 0 : (t * 0.006) % gap;
+      for (let x = -drift; x < W; x += gap) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+      for (let y = -drift; y < H; y += gap) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+      ctx.restore();
+
+      // 漂浮微粒
+      parts.forEach((p) => {
+        const y = ((p.y - (reduce ? 0 : t * p.s)) % 1 + 1) % 1;
+        ctx.globalAlpha = p.a;
+        ctx.fillStyle = '#c8ffe9';
+        ctx.beginPath();
+        ctx.arc(p.x * W, y * H, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+
+      // 光圈叶片
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(reduce ? 0 : t * 0.00006);
+      for (let i = 0; i < 18; i++) {
+        const a = (i / 18) * Math.PI * 2;
+        ctx.strokeStyle = 'rgba(127,224,195,.14)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * R * 1.18, Math.sin(a) * R * 1.18);
+        ctx.lineTo(Math.cos(a) * R * 1.42, Math.sin(a) * R * 1.42);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(127,224,195,.2)';
+      ctx.beginPath(); ctx.arc(0, 0, R * 1.12, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+
+      // 眼形：上下眼睑之间的光
+      const lidW = R * 1.5;
+      const upY = -R * (0.10 + open * 0.62);
+      const loY = R * (0.10 + open * 0.52);
+      const eyePath = () => {
+        ctx.beginPath();
+        ctx.moveTo(cx - lidW, cy);
+        ctx.quadraticCurveTo(cx, cy + upY, cx + lidW, cy);
+        ctx.quadraticCurveTo(cx, cy + loY, cx - lidW, cy);
+        ctx.closePath();
+      };
+      eyePath();
+      const g = ctx.createLinearGradient(cx, cy - R, cx, cy + R);
+      g.addColorStop(0, 'rgba(127,224,195,.20)');
+      g.addColorStop(.5, 'rgba(200,255,233,.09)');
+      g.addColorStop(1, 'rgba(23,107,91,.15)');
+      ctx.fillStyle = g;
+      ctx.fill();
+
+      // 眼内细节
+      ctx.save();
+      ctx.clip();
+      for (let i = 1; i <= 5; i++) {
+        const rr = R * (0.14 + i * 0.055);
+        const rot = reduce ? 0 : t * 0.00015 * (i % 2 ? 1 : -1);
+        ctx.strokeStyle = `rgba(127,224,195,${0.34 - i * 0.045})`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(cx, cy, rr, rot, rot + Math.PI * 1.55);
+        ctx.stroke();
+      }
+      for (let i = 0; i < 64; i++) {
+        const a = (i / 64) * Math.PI * 2 + (reduce ? 0 : t * 0.00008);
+        const r1 = R * 0.6, r2 = R * (i % 4 === 0 ? 0.68 : 0.64);
+        ctx.strokeStyle = 'rgba(200,255,233,.2)';
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+        ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+        ctx.stroke();
+      }
+      if (!reduce) {
+        const sy = cy - R + ((t * 0.05) % (R * 2));
+        const sg = ctx.createLinearGradient(cx - lidW, sy, cx + lidW, sy);
+        sg.addColorStop(0, 'rgba(127,224,195,0)');
+        sg.addColorStop(.5, 'rgba(200,255,233,.32)');
+        sg.addColorStop(1, 'rgba(127,224,195,0)');
+        ctx.fillStyle = sg;
+        ctx.fillRect(cx - lidW, sy, lidW * 2, 1.4);
+      }
+      const pulse = reduce ? 1 : 1 + Math.sin(t * 0.002) * 0.05;
+      ctx.shadowColor = 'rgba(200,255,233,.85)';
+      ctx.shadowBlur = 34;
+      ctx.fillStyle = 'rgba(224,255,244,.94)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, R * 0.052 * pulse, Math.max(2, R * 0.3 * open) * pulse, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.restore();
+
+      // 眼睑描边
+      ctx.strokeStyle = 'rgba(127,224,195,.5)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(cx - lidW, cy);
+      ctx.quadraticCurveTo(cx, cy + upY, cx + lidW, cy);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - lidW, cy);
+      ctx.quadraticCurveTo(cx, cy + loY, cx + lidW, cy);
+      ctx.stroke();
+
+      // 四角 HUD
+      ctx.strokeStyle = 'rgba(127,224,195,.22)';
+      ctx.lineWidth = 1;
+      const m = 26, L = 16;
+      [[m, m, 1, 1], [W - m, m, -1, 1], [m, H - m, 1, -1], [W - m, H - m, -1, -1]].forEach(([x, y, sx, sy]) => {
+        ctx.beginPath();
+        ctx.moveTo(x, y + sy * L);
+        ctx.lineTo(x, y);
+        ctx.lineTo(x + sx * L, y);
+        ctx.stroke();
+      });
+
+      if (!reduce && !closed) raf = requestAnimationFrame(draw);
+    }
+
+    function close() {
+      if (closed) return;
+      closed = true;
+      Z.store.set('welcome.seen', true);
+      cancelAnimationFrame(raf);
+      document.removeEventListener('keydown', onKey);
+      wrap.classList.add('out');
+      document.body.classList.remove('welcome-open');
+      setTimeout(() => wrap.remove(), 520);
+    }
+
+    wrap.addEventListener('click', (e) => { if (!e.target.closest('.welcome-enter')) close(); });
+    Z.$('#welcome-enter', wrap).addEventListener('click', close);
+    const onKey = (e) => {
+      if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); close(); }
+    };
+    document.addEventListener('keydown', onKey);
+    wrap.addEventListener('mousemove', (e) => {
+      px = (e.clientX / W - .5) * 16;
+      py = (e.clientY / H - .5) * 12;
+    });
+    window.addEventListener('resize', resize);
+    resize();
+    raf = requestAnimationFrame(draw);
+    if (reduce) draw(performance.now());
+    setTimeout(close, 3800);
+  }
+
   async function init() {
     applyTheme();
     document.documentElement.dataset.skin = Z.store.get('skin', 'nebula');
@@ -1906,6 +2110,7 @@
     }
     Z.hydrateIcons(document);
     bindGlobal();
+    initWelcome();
     Z.LocalAI.subscribe(updateAiUI);
     updateAiUI();
     updateAuthEntry();
