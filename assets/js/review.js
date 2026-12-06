@@ -12,6 +12,10 @@
     const l = log();
     const t = todayKey();
     if (!l.dates.includes(t)) l.dates.push(t);
+    l.counts = l.counts || {};
+    l.counts[t] = (l.counts[t] || 0) + 1;
+    // 只保留近 90 天，避免本地存储无限增长
+    Object.keys(l.counts).filter((k) => !l.dates.includes(k)).forEach((k) => delete l.counts[k]);
     l.total = (l.total || 0) + 1;
     l.dates = l.dates.slice(-90);
     Z.store.set('review.log', l);
@@ -38,7 +42,11 @@
     const due = cards.filter((x) => (x.card.due || 0) <= now);
     const mastered = cards.filter((x) => (x.card.interval || 0) >= 21);
     const words = cards.filter((x) => x.card.kind === 'word');
-    return { cards: cards.length, due: due.length, mastered: mastered.length, words: words.length, streak: streak(), totalReviews: log().total || 0 };
+    const l = log();
+    return {
+      cards: cards.length, due: due.length, mastered: mastered.length, words: words.length,
+      streak: streak(), totalReviews: l.total || 0, todayReviews: (l.counts || {})[todayKey()] || 0
+    };
   }
 
   /* ---------- 复习总览 ---------- */
@@ -454,6 +462,7 @@
   }
 
   Z.Review = {
-    mount, stats, startSession, renderDeck, generateHeuristicCards, allCards, streak, todayKey
+    mount, stats, startSession, renderDeck, generateHeuristicCards, allCards, streak, todayKey,
+    log, todayKeyOf: todayKey
   };
 })(window.ZY);

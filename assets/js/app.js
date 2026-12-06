@@ -267,6 +267,7 @@
     }
     if (r.name === 'map') { navTo('map'); setCrumb('<span>功能地图</span>'); setTopActions(''); renderMap(view); return; }
     if (r.name === 'review') { navTo('review'); renderReview(view); return; }
+    if (r.name === 'insights') { navTo('insights'); renderInsights(view, r); return; }
     if (r.name === 'lab') { navTo('lab'); setCrumb('<span>知识工坊</span>'); setTopActions(''); Z.Lab.mount(view); return; }
     if (r.name === 'chat') { navTo('chat'); setCrumb('<span>问 AI</span>'); setTopActions(''); Z.ChatPage.mount(view, docs); return; }
     if (r.name === 'settings') { navTo('settings'); setCrumb('<span>设置</span>'); setTopActions(''); renderSettings(view); return; }
@@ -328,6 +329,7 @@
         <div class="stat"><strong>${s.mastered}</strong><span>已掌握</span></div>
         <div class="stat"><strong>${s.streak}</strong><span>连续复习天数</span></div>
       </section>
+      <a class="home-ins" href="#/insights">${Z.icon('chart')} 复盘：未来 7 天到期、最该回看的资料与今日目标 <span>→</span></a>
 
       <section class="study-space">
         <div class="ss-card">
@@ -638,13 +640,22 @@
       desc: '番茄时长、在线时长、30 天热力图与连续复习天数，掌握度一眼看清。' },
 
     { k: 'ai', zone: '智能', icon: 'sparkle', name: 'AI 诊断', go: '#/chat', goLabel: '问 AI', tags: ['知识点层', '真题层'],
-      desc: '卡壳时按“知识点层 / 真题层”给出诊断，也能带着当前资料自由提问。' }
+      desc: '卡壳时按“知识点层 / 真题层”给出诊断，也能带着当前资料自由提问。' },
+
+    { k: 'insights', zone: '复盘', icon: 'chart', name: '学习分析', go: '#/insights', goLabel: '打开复盘', tags: ['趋势', '掌握度'],
+      desc: '把卡片、到期与遗忘次数放在一张账本里，先说结论，再给明细。' },
+    { k: 'forecast', zone: '复盘', icon: 'clock', name: '到期预测', go: '#/insights?focus=forecast', goLabel: '看未来 7 天', tags: ['逾期', '排期'],
+      desc: '按下次到期日统计未来一周的复习量，避免某天突然堆成山。' },
+    { k: 'goal', zone: '复盘', icon: 'target', name: '今日目标', go: '#/insights?focus=goal', goLabel: '设定每日上限', tags: ['每日上限', '进度环'],
+      desc: '给自己定一个每天复习多少张的上限，进度环会告诉你还差几张。' },
+    { k: 'report', zone: '复盘', icon: 'download', name: '报告导出', go: '#/insights?focus=export', goLabel: '导出报告', tags: ['Markdown', 'CSV'],
+      desc: '一键导出复盘报告与卡片清单，交给老师或自己留档，数字都可追溯。' }
   ];
 
   function renderMap(view) {
     setCrumb('<span>功能地图</span>');
     setTopActions('');
-    const ZONES = ['导入', '理解', '记忆', '智能'];
+    const ZONES = ['导入', '理解', '记忆', '智能', '复盘'];
     view.innerHTML = `<div class="map-page">
       <div class="map-head">
         <span class="eyebrow">FEATURE MAP · 功能地图</span>
@@ -696,7 +707,7 @@
         <p>${t.desc}</p>
         <div class="mp-tags">${t.tags.map((x) => `<span>${x}</span>`).join('')}</div>
         <a class="btn primary small" href="${t.go}">${t.goLabel}</a>
-        <div class="mp-foot">${Z.icon('info')} 继续点其他方块可以对比</div>`;
+        <div class="mp-foot">${Z.icon('info')} 点其他方块对比 · 再点一次直接进入</div>`;
       requestAnimationFrame(() => panel.classList.add('in'));
     };
 
@@ -734,6 +745,9 @@
 
     tiles.forEach((tile) => tile.addEventListener('click', (e) => {
       if (dragged) return; // 只在“刚结束的那次拖动”里忽略点击，下一次轻点立即生效
+      const t = MAP_TILES.find((x) => x.k === tile.dataset.k);
+      // 已选中的方块再点一次，直接进入对应页面
+      if (t && tile.classList.contains('on')) { location.hash = t.go; return; }
       select(tile, e);
     }));
 
@@ -778,12 +792,210 @@
     Z.$('[data-map-reset]', view).addEventListener('click', () => setRot(HOME_ROT));
     Z.$$('[data-zone-filter]', view).forEach((b) => b.addEventListener('click', () => {
       const z = b.dataset.zoneFilter;
-      const off = board.dataset.focus === z;
-      board.dataset.focus = off ? '' : z;
+      const off = board.dataset.zoneFocus === z;
+      board.dataset.zoneFocus = off ? '' : z;
       Z.$$('[data-zone-filter]', view).forEach((x) => x.classList.toggle('on', !off && x === b));
     }));
 
     paint(MAP_TILES[0]);
+  }
+
+  /* ================= 复盘：学习数据 ================= */
+  const INS_DAY = 86400000;
+
+  function insightsData(docs) {
+    const s = Z.Review.stats(docs);
+    const cards = Z.Review.allCards(docs);
+    const now = Date.now();
+    const log = Z.Review.log() || {};
+    const counts = log.counts || {};
+
+    // 未来 7 天到期：逾期 + 今天 + 后 6 天
+    const buckets = [{ key: 'over', label: '逾期', n: 0 }, { key: '0', label: '今天', n: 0 }];
+    for (let i = 1; i <= 6; i++) {
+      const d = new Date(now + i * INS_DAY);
+      buckets.push({ key: String(i), label: `${d.getMonth() + 1}/${d.getDate()}`, n: 0 });
+    }
+    cards.forEach(({ card }) => {
+      const due = card.due || 0;
+      if (due <= now) { buckets[0].n++; return; }
+      const days = Math.ceil((due - now) / INS_DAY);
+      if (days > 6) return; // 只看未来 7 天
+      const b = buckets[days + 1];
+      if (b) b.n++;
+    });
+
+    const byDoc = docs.map((doc) => {
+      const cs = doc.cards || [];
+      const reps = cs.reduce((n, c) => n + (c.reps || 0), 0);
+      const lapses = cs.reduce((n, c) => n + (c.lapses || 0), 0);
+      const ease = cs.length ? cs.reduce((n, c) => n + (c.ease || 2.5), 0) / cs.length : 0;
+      return { doc, cards: cs.length, reps, lapses, ease };
+    }).filter((x) => x.cards > 0)
+      .sort((a, b) => (b.lapses - a.lapses) || (a.ease - b.ease))
+      .slice(0, 5);
+
+    // 近 14 天复习量（有记录的日期才算）
+    const recent = [];
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(now - i * INS_DAY);
+      const key = Z.Review.todayKey(d);
+      recent.push({ key, n: counts[key] || 0, day: d.getDate() });
+    }
+
+    const goal = Z.store.get('study.goal', { daily: 20 });
+    return { s, cards, buckets, byDoc, recent, goal, log, counts };
+  }
+
+  function renderInsights(view, routeInfo) {
+    setCrumb('<span>复盘</span>');
+    setTopActions('');
+    const d = insightsData(docs);
+    const { s, buckets, byDoc, recent, goal } = d;
+    const maxBar = Math.max(1, ...buckets.map((b) => b.n));
+    const todayRate = Math.min(1, s.todayReviews / Math.max(1, goal.daily));
+    const activeDays = d.log.dates ? d.log.dates.length : 0;
+    const lead = s.cards
+      ? `你有 ${s.cards} 张卡片，今天复习了 ${s.todayReviews} 张，还有 ${buckets[0].n + buckets[1].n} 张已到期或今天到期。`
+      : '还没有卡片。先导入一份资料，知忆会从高亮与知识点生成记忆卡片。';
+
+    view.innerHTML = `<div class="insights">
+      <header class="ins-head">
+        <span class="eyebrow">REVIEW · 复盘</span>
+        <h1>今天的学习账本</h1>
+        <p class="ins-lead">${lead}</p>
+        <dl class="ins-metrics">
+          <div><dt>资料</dt><dd>${docs.length}</dd></div>
+          <div><dt>卡片</dt><dd>${s.cards}</dd></div>
+          <div><dt>已掌握</dt><dd>${s.mastered}</dd></div>
+          <div><dt>累计复习</dt><dd>${s.totalReviews}</dd></div>
+          <div><dt>活跃天数</dt><dd>${activeDays}</dd></div>
+        </dl>
+      </header>
+
+      <div class="ins-grid">
+        <section class="ins-card ins-bars-card" id="ins-forecast">
+          <div class="ins-card-head">
+            <h2>未来 7 天到期</h2>
+            <span>按下次到期日统计 · 共 ${buckets.reduce((n, b) => n + b.n, 0)} 张</span>
+          </div>
+          <div class="ins-bars" role="img" aria-label="未来七天到期卡片数量">
+            ${buckets.map((b) => `<div class="ins-bar ${b.key === 'over' ? 'is-over' : ''}">
+              <span class="ins-bar-n">${b.n || ''}</span>
+              <i style="height:${b.n ? Math.max(6, Math.round((b.n / maxBar) * 100)) : 2}%"></i>
+              <em>${b.label}</em>
+            </div>`).join('')}
+          </div>
+        </section>
+
+        <section class="ins-card ins-goal-card" id="ins-goal">
+          <div class="ins-card-head"><h2>今日目标</h2><span>${goal.daily} 张 / 天</span></div>
+          <div class="ins-goal">
+            <svg viewBox="0 0 120 120" aria-hidden="true">
+              <circle class="g-track" cx="60" cy="60" r="50" stroke-width="10"/>
+              <circle class="g-fill" cx="60" cy="60" r="50" stroke-width="10" stroke-linecap="round"
+                stroke-dasharray="${2 * Math.PI * 50}" stroke-dashoffset="${2 * Math.PI * 50 * (1 - todayRate)}" transform="rotate(-90 60 60)"/>
+            </svg>
+            <div class="ins-goal-num"><strong>${s.todayReviews}</strong><span>/ ${goal.daily}</span></div>
+          </div>
+          <div class="ins-goal-set">
+            ${[10, 20, 30].map((n) => `<button data-goal="${n}" class="${goal.daily === n ? 'on' : ''}">${n}</button>`).join('')}
+            <label class="ins-goal-custom">自定<input id="goal-custom" type="number" min="5" max="200" step="5" value="${goal.daily}" inputmode="numeric"></label>
+          </div>
+          <p class="ins-hint">${s.todayReviews >= goal.daily ? '今天的目标已达成，可以去休息。' : `再复习 ${Math.max(0, goal.daily - s.todayReviews)} 张就达成今天的目标。`}</p>
+        </section>
+      </div>
+
+      <section class="ins-card">
+        <div class="ins-card-head">
+          <h2>最近 14 天复习量</h2>
+          <span>没有记录的日期显示为 0，不代表没有学习</span>
+        </div>
+        <div class="ins-spark" role="img" aria-label="近十四天复习次数">
+          ${recent.map((r) => `<div class="ins-spark-col" title="${r.key} · ${r.n} 次">
+            <i style="height:${r.n ? Math.max(8, Math.round((r.n / Math.max(1, ...recent.map((x) => x.n))) * 100)) : 3}%"></i>
+            <em>${r.day}</em>
+          </div>`).join('')}
+        </div>
+      </section>
+
+      <section class="ins-card" id="ins-weak">
+        <div class="ins-card-head">
+          <h2>最需要回看的资料</h2>
+          <span>按遗忘次数排序，其次看平均难度</span>
+        </div>
+        ${byDoc.length ? `<table class="ins-table">
+          <thead><tr><th>资料</th><th>卡片</th><th>复习</th><th>遗忘</th><th>平均难度</th></tr></thead>
+          <tbody>${byDoc.map((x) => `<tr>
+            <td><a href="#/doc/${x.doc.id}">${Z.esc(x.doc.title || '未命名')}</a></td>
+            <td>${x.cards}</td>
+            <td>${x.reps}</td>
+            <td class="${x.lapses ? 'warn' : ''}">${x.lapses}</td>
+            <td>${x.ease ? x.ease.toFixed(2) : '—'}</td>
+          </tr>`).join('')}</tbody>
+        </table>` : '<p class="ins-empty">还没有复习记录。复习几张卡片后，这里会按遗忘次数排出最该回看的资料。</p>'}
+      </section>
+
+      <section class="ins-card ins-note" id="ins-export">
+        <div class="ins-card-head"><h2>数据口径</h2><span>这些数字怎么来的</span></div>
+        <ul>
+          <li>复习次数来自每次卡片评分，数据只存在本机；清除浏览器数据会一并清空。</li>
+          <li>“已掌握”指复习间隔 ≥ 21 天；“遗忘”指评分时选了“忘记”，会降低难度权重。</li>
+          <li>近 14 天与活跃天数只统计有记录的日期，缺记录不等于没有学习。</li>
+        </ul>
+        <div class="ins-actions">
+          <button class="btn primary small" id="ins-md"><span data-ico="download"></span>导出复盘报告（.md）</button>
+          <button class="btn ghost small" id="ins-csv"><span data-ico="download"></span>导出卡片清单（.csv）</button>
+        </div>
+      </section>
+    </div>`;
+
+    Z.hydrateIcons(view);
+
+    const saveGoal = (n) => {
+      const daily = Z.clamp(Math.round(n) || 20, 5, 200);
+      Z.store.set('study.goal', { daily });
+      Z.toast(`今日目标已设为 ${daily} 张`, 'ok');
+      renderInsights(view);
+    };
+    Z.$$('[data-goal]', view).forEach((b) => b.addEventListener('click', () => saveGoal(Number(b.dataset.goal))));
+    Z.$('#goal-custom', view)?.addEventListener('change', (e) => saveGoal(Number(e.target.value)));
+
+    Z.$('#ins-md', view)?.addEventListener('click', () => {
+      const lines = [
+        `# 知忆 · 学习复盘（${Z.Review.todayKey()}）`, '',
+        `- 资料 ${docs.length} 份 / 卡片 ${s.cards} 张 / 已掌握 ${s.mastered} 张`,
+        `- 今日复习 ${s.todayReviews} / 目标 ${goal.daily}；累计 ${s.totalReviews} 次；活跃 ${activeDays} 天；连续 ${s.streak} 天`, '',
+        '## 未来 7 天到期', '', '| 日期 | 到期卡片 |', '| --- | --- |',
+        ...buckets.map((b) => `| ${b.label} | ${b.n} |`), '',
+        '## 最需要回看的资料', '', '| 资料 | 卡片 | 复习 | 遗忘 | 平均难度 |', '| --- | --- | --- | --- | --- |',
+        ...byDoc.map((x) => `| ${x.doc.title || '未命名'} | ${x.cards} | ${x.reps} | ${x.lapses} | ${x.ease.toFixed(2)} |`), '',
+        '> 口径：复习次数来自卡片评分记录，仅保存在本机；缺记录的日期不代表没有学习。'
+      ];
+      Z.download(`zhiyi-review-${Z.Review.todayKey()}.md`, lines.join('\n'), 'text/markdown;charset=utf-8');
+      Z.toast('复盘报告已导出', 'ok');
+    });
+
+    Z.$('#ins-csv', view)?.addEventListener('click', () => {
+      const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+      const rows = [['资料', '卡片正面', '类型', '复习次数', '遗忘次数', '间隔(天)', '难度', '下次到期']];
+      d.cards.forEach(({ doc, card }) => rows.push([
+        doc.title || '未命名', card.front || '', card.kind || 'qa', card.reps || 0, card.lapses || 0,
+        card.interval || 0, (card.ease || 2.5).toFixed(2),
+        card.due ? new Date(card.due).toISOString().slice(0, 10) : ''
+      ]));
+      Z.download(`zhiyi-cards-${Z.Review.todayKey()}.csv`, '\uFEFF' + rows.map((r) => r.map(esc).join(',')).join('\r\n'), 'text/csv;charset=utf-8');
+      Z.toast('卡片清单已导出', 'ok');
+    });
+
+    // 从功能地图带 ?focus= 进入时，直接定位到对应区块
+    const focus = routeInfo?.query?.get('focus');
+    const target = focus && Z.$('#ins-' + focus, view);
+    if (target) {
+      target.classList.add('ins-focus');
+      setTimeout(() => target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 80);
+      setTimeout(() => target.classList.remove('ins-focus'), 2400);
+    }
   }
 
   /* ================= 导入 ================= */
@@ -1368,14 +1580,14 @@
         Z.toast('已记录今天的心情', 'ok');
         return;
       }
-      const skin = e.target.closest('[data-skin]');
+      const skin = e.target.closest('button[data-skin]');
       if (skin) {
         Z.store.set('skin', skin.dataset.skin);
         document.documentElement.dataset.skin = skin.dataset.skin;
         Z.toast('已切换皮肤', 'ok');
         return;
       }
-      const focus = e.target.closest('[data-focus]');
+      const focus = e.target.closest('[data-focus="start"], [data-focus="stop"]');
       if (focus) {
         const el = Z.$('#focus-time');
         if (focus.dataset.focus === 'stop') { clearInterval(focusTimer); focusTimer = null; if (el) el.textContent = '25:00'; return; }
