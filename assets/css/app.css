@@ -1239,6 +1239,8 @@ body.focus-mode .doc-head, body.focus-mode .doc-tabs { display: none; }
 .chat-compose textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent); }
 .chat-compose .btn { height: 44px; }
 .chat-tip { text-align: center; font-size: 10.5px; color: var(--ink-3); }
+.chat-retry { display: flex; align-items: center; gap: 10px; margin: 2px 0 4px 40px; font-size: 11.5px; color: var(--ink-3); }
+.chat-retry .btn { height: 28px; }
 
 @media (max-width: 860px) {
   .chat-page { height: calc(100vh - var(--top-h) - 44px); }

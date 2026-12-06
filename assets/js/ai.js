@@ -89,42 +89,95 @@
     return JSON.parse(s.slice(start, end));
   }
 
+  // 免费公共通道的健康状态（限流时短期跳过，避免每次请求都白等）
+  const HEALTH_KEY = 'ai.health';
+  function health() {
+    const h = Z.store.get(HEALTH_KEY, {});
+    return h && typeof h === 'object' ? h : {};
+  }
+  function markDown(key, seconds, reason) {
+    const h = health();
+    h[key] = { until: Date.now() + Math.max(5, seconds) * 1000, reason: reason || '限流' };
+    Z.store.set(HEALTH_KEY, h);
+  }
+  function downFor(key) {
+    const h = health()[key];
+    if (!h || !h.until) return 0;
+    const left = Math.ceil((h.until - Date.now()) / 1000);
+    return left > 0 ? left : 0;
+  }
+
+  function flattenMessages(messages) {
+    return (messages || []).map((m) => (m.role === 'system' ? '【要求】' : '') + (m.content || '')).join('\n\n').slice(0, 1500);
+  }
+
   async function agentChat(messages, opts = {}) {
     const c = cfg();
     const llm7Model = !c.model || c.model === 'openai' || c.model === 'gpt-oss:20b' ? 'gpt-oss:20b' : c.model;
-    const endpoints = [
-      { url: 'https://api.llm7.io/v1/chat/completions', model: llm7Model, extra: {} },
-      { url: 'https://api.llm7.io/v1/chat/completions', model: 'minimax-m2.7', extra: {} },
-      { url: 'https://api.llm7.io/v1/chat/completions', model: llm7Model, extra: {}, retry: true },
-      { url: 'https://text.pollinations.ai/openai', model: 'openai', extra: { reasoning_effort: 'low' } }
+    // 免费通道：先 Pollinations（通常 1 秒内返回），再 llm7；最后用 Pollinations 的 GET 兜底
+    const plan = [
+      { key: 'pollinations', url: 'https://text.pollinations.ai/openai', model: 'openai', wait: 0 },
+      { key: 'llm7', url: 'https://api.llm7.io/v1/chat/completions', model: llm7Model, wait: 0 },
+      { key: 'pollinations', url: 'https://text.pollinations.ai/openai', model: 'openai', wait: 2500 },
+      { key: 'llm7', url: 'https://api.llm7.io/v1/chat/completions', model: llm7Model, wait: 2000 },
+      { key: 'pollinations', get: true, model: 'openai', wait: 1200 }
     ];
     const errors = [];
-    for (const ep of endpoints) {
-      if (ep.retry) await new Promise((r) => setTimeout(r, 2500));
+    let retryIn = 0;
+    for (const ep of plan) {
+      const down = downFor(ep.key);
+      if (down) { retryIn = Math.max(retryIn, down); errors.push('限流'); continue; }
+      if (ep.wait) await new Promise((r) => setTimeout(r, ep.wait));
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), opts.timeout || 60000);
+      const timer = setTimeout(() => controller.abort(), opts.timeout || 45000);
       try {
-        const res = await fetch(ep.url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(Object.assign({
-            model: ep.model,
-            messages,
-            temperature: opts.temperature == null ? 0.5 : opts.temperature,
-            max_tokens: opts.maxTokens || 2000
-          }, ep.extra)),
-          signal: controller.signal
-        });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
-        const text = data.choices?.[0]?.message?.content || '';
-        if (!text.trim()) throw new Error('空响应');
-        return text;
+        const url = ep.get
+          ? 'https://text.pollinations.ai/' + encodeURIComponent(flattenMessages(messages)) + '?model=openai'
+          : ep.url;
+        const res = await fetch(url, ep.get
+          ? { method: 'GET', signal: controller.signal }
+          : {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model: ep.model,
+              messages,
+              temperature: opts.temperature == null ? 0.5 : opts.temperature,
+              max_tokens: opts.maxTokens || 2000
+            }),
+            signal: controller.signal
+          });
+        const raw = await res.text();
+        let data = {};
+        if (!ep.get) { try { data = JSON.parse(raw); } catch (e) {} }
+        if (!res.ok) {
+          const limited = res.status === 429 || res.status === 402 || res.status === 503;
+          const msg = (data && data.error && (data.error.message || data.error)) || raw.slice(0, 80);
+          if (limited) {
+            const sec = Number(data && data.error && data.error.retry_after) || (res.status === 402 ? 45 : 60);
+            markDown(ep.key, Math.min(sec, 600), '限流');
+            retryIn = Math.max(retryIn, Math.min(sec, 600));
+            errors.push('限流');
+          } else if (res.status === 403 && String(msg).includes('Turnstile')) {
+            errors.push('域名未授权');
+          } else {
+            errors.push('HTTP ' + res.status);
+          }
+          continue;
+        }
+        const text = ep.get ? raw : ((data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '');
+        if (!text.trim()) { errors.push('空响应'); continue; }
+        return text.trim();
       } catch (e) {
         errors.push(e.name === 'AbortError' ? '超时' : (e.message || '失败'));
       } finally { clearTimeout(timer); }
     }
-    throw new Error('内置智能体暂时不可用（' + errors.join('；') + '）。可在侧栏「AI 助手」点“立即使用”，或改用在线知识库');
+    const secs = retryIn || 45;
+    const err = new Error(`内置智能体暂时不可用：免费公共通道正在限流，约 ${secs} 秒后恢复。可以稍后重试，或在「设置 → AI 增强」启用本地模型 / 填写自己的接口 Key。`);
+    err.code = retryIn ? 'rate_limited' : 'unavailable';
+    err.retryAfter = retryIn;
+    err.detail = errors.join('；');
+    throw err;
   }
 
   async function chat(messages, opts = {}) {

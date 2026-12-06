@@ -23,7 +23,7 @@
   function mount(container, docs) {
     const history = loadHistory();
     const ctxId = Z.store.get('chat.doc', '');
-    ui = { container, docs: docs || [], msgs: history, busy: false, ctxId };
+    ui = { container, docs: docs || [], msgs: history, busy: false, ctxId, retry: null };
     container.innerHTML = `<div class="chat-page">
       <div class="chat-head">
         <div>
@@ -81,7 +81,10 @@
     log.innerHTML = ui.msgs.map((m) => `<div class="msg ${m.role === 'user' ? 'user' : 'ai'}">
       ${m.role === 'user' ? '' : `<span class="msg-avatar">知</span>`}
       <div class="msg-body">${format(m.content)}</div>
-    </div>`).join('') + (ui.busy ? `<div class="msg ai"><span class="msg-avatar">知</span><div class="msg-body"><span class="spinner small"></span> 正在思考…</div></div>` : '');
+    </div>`).join('') + (ui.retry ? `<div class="chat-retry">
+      <span>${ui.retry.until > Date.now() ? `通道限流，约 ${Math.ceil((ui.retry.until - Date.now()) / 1000)} 秒后恢复` : '通道已恢复，可以重试'}</span>
+      <button class="btn ghost small" id="chat-retry">重试</button>
+    </div>` : '') + (ui.busy ? `<div class="msg ai"><span class="msg-avatar">知</span><div class="msg-body"><span class="spinner small"></span> 正在思考…</div></div>` : '');
     log.scrollTop = log.scrollHeight;
   }
 
@@ -107,6 +110,9 @@
         const t = input.value.trim();
         if (t) send(t);
       }
+    });
+    root.addEventListener('click', (e) => {
+      if (e.target.closest('#chat-retry')) retry();
     });
     Z.$$('[data-chip]', root).forEach((b) => b.addEventListener('click', () => {
       const chip = CHIPS.find((c) => c.label === b.dataset.chip);
@@ -135,23 +141,52 @@
     return `\n\n[参考资料：${doc.title}]\n${text}`;
   }
 
+  async function complete() {
+    const ctx = contextText();
+    const history = ui.msgs.slice(-8).map((m) => ({ role: m.role, content: m.content }));
+    const payload = ctx ? history.concat([{ role: 'system', content: '以下是用户当前打开的资料，回答时优先参考：' + ctx }]) : history;
+    const reply = await Z.AI.chat([{ role: 'system', content: SYSTEM }, ...payload], { temperature: 0.4, maxTokens: 900 });
+    ui.msgs.push({ role: 'assistant', content: reply.trim() });
+  }
+
+  function fail(e, text) {
+    ui.msgs.push({ role: 'assistant', content: '抱歉，没能回答：' + e.message });
+    if (e.code === 'rate_limited' || e.code === 'unavailable') {
+      ui.retry = { text, until: Date.now() + (e.retryAfter || 45) * 1000 };
+    }
+  }
+
   async function send(text) {
     if (ui.busy) return;
     const input = Z.$('#chat-input', ui.container);
     if (input) input.value = '';
     ui.msgs.push({ role: 'user', content: text });
     ui.busy = true;
+    ui.retry = null;
     renderLog();
     saveHistory(ui.msgs);
     try {
       if (!Z.AI.ensureAgent()) throw new Error('AI 暂不可用：请在设置中检查内置智能体或填写接口 Key');
-      const ctx = contextText();
-      const history = ui.msgs.slice(-8).map((m) => ({ role: m.role, content: m.content }));
-      const payload = ctx ? history.concat([{ role: 'system', content: '以下是用户当前打开的资料，回答时优先参考：' + ctx }]) : history;
-      const reply = await Z.AI.chat([{ role: 'system', content: SYSTEM }, ...payload], { temperature: 0.4, maxTokens: 900 });
-      ui.msgs.push({ role: 'assistant', content: reply.trim() });
+      await complete();
     } catch (e) {
-      ui.msgs.push({ role: 'assistant', content: '抱歉，没能回答：' + e.message });
+      fail(e, text);
+    } finally {
+      ui.busy = false;
+      saveHistory(ui.msgs);
+      renderLog();
+    }
+  }
+
+  async function retry() {
+    if (ui.busy || !ui.retry) return;
+    const text = ui.retry.text;
+    ui.retry = null;
+    ui.busy = true;
+    renderLog();
+    try {
+      await complete();
+    } catch (e) {
+      fail(e, text);
     } finally {
       ui.busy = false;
       saveHistory(ui.msgs);
