@@ -58,9 +58,16 @@
     return { url, key, builtin: !!(built.supabaseUrl && built.supabaseAnonKey) };
   }
 
+  // 已配置连接用云端账号，否则回落到本机账号（无需任何配置）
+  function authClient() {
+    const c = sbCfg();
+    if (c.url && c.key) return Z.Auth.create(c);
+    return Z.LocalAuth ? Z.LocalAuth.create() : Z.Auth.create(c);
+  }
+
   /** 侧栏登录入口：显示当前账号或“登录 / 注册” */
   function updateAuthEntry() {
-    const s = Z.Auth ? Z.Auth.create(sbCfg()).session() : null;
+    const s = authClient().session();
     const text = s && s.user ? (s.user.email || '').split('@')[0] : '登录 / 注册';
     const rail = Z.$('#rail-auth-label');
     if (rail) rail.textContent = text;
@@ -1175,6 +1182,7 @@
   /* ================= 独立登录页 ================= */
   function renderAuth(view) {
     const sb = sbCfg();
+    const cloud = !!(sb.url && sb.key);
     const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     let mode = 'login';
     let captcha = '';
@@ -1243,15 +1251,19 @@
 
     const paint = () => {
       let sess = null;
-      try { sess = Z.Auth ? Z.Auth.create(sb).session() : null; } catch (e) { sess = null; }
+      try { sess = authClient().session(); } catch (e) { sess = null; }
       const signed = !!(sess && sess.user);
       const title = mode === 'signup' ? '注册账号' : mode === 'forgot' ? '找回密码' : '登录';
       const sub = signed
-        ? `${Z.esc(sess.user.email || '')} · 资料将同步到你的云端`
-        : mode === 'signup' ? '用邮箱注册，注册后即可跨设备同步'
-          : mode === 'forgot' ? '填写注册邮箱，我们会发送重置链接'
-            : '登录后可跨设备同步资料与复习进度';
-      const action = mode === 'signup' ? '注册' : mode === 'forgot' ? '发送重置邮件' : '登录';
+        ? `${Z.esc(sess.user.email || '')} · ${cloud ? '资料将同步到你的云端' : '本机账号'}`
+        : cloud
+          ? (mode === 'signup' ? '用邮箱注册，注册后即可跨设备同步'
+            : mode === 'forgot' ? '填写注册邮箱，我们会发送重置链接'
+              : '登录后可跨设备同步资料与复习进度')
+          : (mode === 'signup' ? '注册后即可在本机使用，数据只存在这个浏览器'
+            : mode === 'forgot' ? '填写注册邮箱并设置新密码，仅影响本机账号'
+              : '本机账号 · 无需任何配置，数据只存在这个浏览器');
+      const action = mode === 'signup' ? '注册' : mode === 'forgot' ? (cloud ? '发送重置邮件' : '重设本机密码') : '登录';
 
       view.innerHTML = `<div class="auth-page"><div class="auth-card">
         <a class="back-link" href="#/home">← 返回首页</a>
@@ -1266,6 +1278,7 @@
 
         <label>账号（邮箱）<input class="input" id="auth-email" type="email" autocomplete="email" placeholder="you@example.com"></label>
         ${mode === 'forgot' ? '' : `<label>密码<input class="input" id="auth-pass" type="password" autocomplete="${mode === 'signup' ? 'new-password' : 'current-password'}" placeholder="至少 6 位"></label>`}
+        ${mode === 'forgot' && !cloud ? '<label>新密码<input class="input" id="auth-newpass" type="password" autocomplete="new-password" placeholder="至少 6 位"></label>' : ''}
         ${mode === 'signup' ? `<label>图形验证码
           <div class="cap-row">
             <canvas id="cap-canvas" width="132" height="44" role="img" aria-label="图形验证码，点击可换一张"></canvas>
@@ -1279,7 +1292,7 @@
           ${mode === 'login' ? '<button type="button" id="auth-forgot">忘记密码？</button><span></span>' : '<button type="button" id="auth-back">← 返回登录</button><span></span>'}
         </div>
         <div class="auth-status" id="auth-status">${signed ? '已登录' : '未登录'}</div>
-        ${sb.url && sb.key ? '' : '<div class="auth-note">尚未配置云端连接 · <a href="#/settings">去设置填写 Supabase URL 与 anon key</a></div>'}
+        ${cloud ? '' : '<div class="auth-note">本机账号无需配置；如需跨设备同步，可到 <a href="#/settings">设置</a> 填写云端连接。</div>'}
 
         ${signed ? '<button class="btn ghost small" id="auth-logout" style="width:100%;margin-top:10px">退出登录</button>' : ''}
       </div></div>`;
@@ -1304,6 +1317,41 @@
             Z.$('#auth-cap', view).value = '';
             return;
           }
+        }
+        // 未配置云端连接：使用本机账号，注册/登录都不需要任何配置
+        if (!cloud) {
+          const local = Z.LocalAuth.create();
+          try {
+            if (mode === 'login') {
+              const s = await local.signIn(email, pass);
+              updateAuthEntry();
+              status('已登录：' + (s.user?.email || ''));
+              Z.toast('登录成功（本机账号）', 'ok');
+              location.hash = '#/home';
+              return;
+            }
+            if (mode === 'signup') {
+              await local.signUp(email, pass);
+              await local.signIn(email, pass);
+              updateAuthEntry();
+              status('注册成功，已登录');
+              Z.toast('注册成功，已登录', 'ok');
+              location.hash = '#/home';
+              return;
+            }
+            const np = Z.$('#auth-newpass', view)?.value || '';
+            if (np.length < 6) { status('新密码至少 6 位'); Z.toast('新密码至少 6 位', 'error'); return; }
+            await local.resetPassword(email, np);
+            mode = 'login';
+            paint();
+            status('本机密码已重设，请用新密码登录');
+            Z.toast('本机密码已重设', 'ok');
+          } catch (e) {
+            status('失败：' + e.message);
+            Z.toast(e.message, 'error', 3800);
+            if (mode === 'signup') drawCaptcha();
+          }
+          return;
         }
         if (mode === 'login') {
           await run(async (a) => {
@@ -1332,12 +1380,12 @@
         });
       });
 
-      Z.$$('#auth-email, #auth-pass, #auth-cap', view).forEach((el) => {
+      Z.$$('#auth-email, #auth-pass, #auth-cap, #auth-newpass', view).forEach((el) => {
         el.addEventListener('keydown', (e) => { if (e.key === 'Enter') Z.$('#auth-submit', view)?.click(); });
       });
 
       Z.$('#auth-logout', view)?.addEventListener('click', () => {
-        try { Z.Auth.create(readCfg()).signOut(); } catch (e) {}
+        try { authClient().signOut(); } catch (e) {}
         updateAuthEntry();
         paint();
         status('已退出登录');
@@ -1362,7 +1410,7 @@
     const enVoices = voices.filter((v) => (v.lang || '').toLowerCase().startsWith('en'));
     const demoMode = Z.store.get('demoMode', false);
     const sb = sbCfg();
-    const authSession = Z.Auth ? Z.Auth.create(sb).session() : null;
+    const authSession = authClient().session();
 
     view.innerHTML = `<div class="settings">
       <div class="settings-head"><span class="eyebrow">SETTINGS</span><h1>设置</h1></div>
@@ -1687,7 +1735,7 @@
     Z.$('#auth-send-code')?.addEventListener('click', () => authRun(async (a) => { await a.sendCode(Z.$('#auth-email').value.trim()); authStatus('验证码已发送，请查收邮箱'); }));
     Z.$('#auth-verify-code')?.addEventListener('click', () => authRun(async (a, cfgBase) => { const s = await a.verifyCode(Z.$('#auth-email').value.trim(), Z.$('#auth-code').value.trim()); authStatus('已登录：' + (s.user?.email || '')); await syncNow(a, cfgBase); authStatus('已登录并同步：' + (s.user?.email || '')); }));
     Z.$('#auth-sync')?.addEventListener('click', () => authRun(async (a, cfgBase) => { const n = await syncNow(a, cfgBase); authStatus('同步完成，共 ' + n + ' 份资料'); }));
-    Z.$('#auth-logout')?.addEventListener('click', () => { readSb().signOut(); authStatus('已退出'); updateAuthEntry(); refresh(); });
+    Z.$('#auth-logout')?.addEventListener('click', () => { authClient().signOut(); authStatus('已退出'); updateAuthEntry(); refresh(); });
     Z.$('#data-file').addEventListener('change', async (e) => {
       const f = e.target.files[0];
       if (!f) return;
