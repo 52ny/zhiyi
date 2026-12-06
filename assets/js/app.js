@@ -427,8 +427,88 @@
         return;
       }
       const card = e.target.closest('[data-doc]');
-      if (card) location.hash = '#/doc/' + card.dataset.doc;
+      if (card) {
+        const doc = docs.find((d) => d.id === card.dataset.doc);
+        if (doc) openDocPeek(doc, card);
+      }
     });
+    view.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const card = e.target.closest('[data-doc]');
+      if (!card) return;
+      e.preventDefault();
+      const doc = docs.find((d) => d.id === card.dataset.doc);
+      if (doc) openDocPeek(doc, card);
+    });
+  }
+
+  /* ================= 资料卡二级展开：蒙版推进 + 详情卡 ================= */
+  let peekEl = null;
+
+  function closeDocPeek() {
+    if (!peekEl) return;
+    const el = peekEl;
+    peekEl = null;
+    document.removeEventListener('keydown', el._key);
+    document.body.classList.remove('peek-open');
+    el.classList.add('out');
+    setTimeout(() => {
+      el.remove();
+      if (el._back && document.contains(el._back)) el._back.focus();
+    }, 240);
+  }
+
+  function openDocPeek(doc, fromEl) {
+    closeDocPeek();
+    const cards = doc.cards || [];
+    const due = cards.filter((c) => (c.due || 0) <= Date.now()).length;
+    const mastered = cards.filter((c) => (c.interval || 0) >= 21).length;
+    const pct = cards.length ? Math.round((mastered / cards.length) * 100) : 0;
+    const highlights = doc.highlights || [];
+    const block = (doc.blocks || []).find((b) => (b.text || '').length > 24);
+    const excerpt = block ? Z.truncate(block.text, 120) : '这份资料还没有可预览的正文，打开即可继续阅读。';
+    const langMap = { zh: '中文', en: '英文', ja: '日文', wenyan: '文言文' };
+    const typeName = doc.type === 'knowledge' ? '知识型' : '课文型';
+
+    const el = document.createElement('div');
+    el.className = 'peek';
+    el.innerHTML = `<div class="peek-card" role="dialog" aria-modal="true" aria-label="${Z.esc(doc.title || '资料')}">
+      <button class="ghost-icon peek-x" aria-label="关闭">${Z.icon('close')}</button>
+      <div class="peek-head">
+        <span class="peek-cover" ${doc.cover ? `style="background-image:url('${doc.cover}')"` : ''}>${doc.cover ? '' : Z.esc((doc.title || '知')[0])}</span>
+        <div>
+          <h3>${Z.esc(doc.title || '未命名')}</h3>
+          <p>${typeName} · ${langMap[doc.lang] || doc.lang || '未标注'} · ${doc.meta?.words || 0} 字词 · ${Z.relTime(doc.updatedAt)}</p>
+        </div>
+      </div>
+      <div class="peek-stats">
+        <div><strong>${cards.length}</strong><span>张卡片</span></div>
+        <div><strong>${pct}%</strong><span>已掌握</span></div>
+        <div><strong>${highlights.length}</strong><span>处高亮</span></div>
+      </div>
+      <p class="peek-quote">${Z.esc(excerpt)}</p>
+      <div class="peek-actions">
+        <button class="btn primary" data-act="read">继续阅读</button>
+        ${due ? `<button class="btn ghost" data-act="review">复习 ${due} 张</button>` : '<button class="btn ghost" data-act="review" disabled>暂无到期</button>'}
+      </div>
+      <p class="peek-foot">按 Esc 或点击蒙版关闭</p>
+    </div>`;
+    document.body.appendChild(el);
+    document.body.classList.add('peek-open');
+    peekEl = el;
+    el._back = fromEl;
+
+    Z.$('.peek-x', el).addEventListener('click', closeDocPeek);
+    Z.$('[data-act="read"]', el).addEventListener('click', () => {
+      closeDocPeek();
+      location.hash = '#/doc/' + doc.id;
+    });
+    const rev = Z.$('[data-act="review"]', el);
+    if (rev && !rev.disabled) rev.addEventListener('click', () => { closeDocPeek(); location.hash = '#/review'; });
+    el.addEventListener('click', (e) => { if (e.target === el) closeDocPeek(); });
+    el._key = (e) => { if (e.key === 'Escape') { e.preventDefault(); closeDocPeek(); } };
+    document.addEventListener('keydown', el._key);
+    setTimeout(() => Z.$('[data-act="read"]', el)?.focus(), 80);
   }
 
   function docCard(d, i) {
