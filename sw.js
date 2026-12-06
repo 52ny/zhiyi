@@ -1,5 +1,5 @@
 /* 知忆 · Service Worker：静态资源缓存优先，页面导航网络优先 */
-const CACHE = 'zhiyi-v28';
+const CACHE = 'zhiyi-v29';
 const CORE = [
   './',
   './index.html',
@@ -25,7 +25,9 @@ const CORE = [
   './assets/js/review.js',
   './assets/js/chat.js',
   './assets/js/demo.js',
+  './assets/js/knowledge-cards.js',
   './assets/js/daily.js',
+  './assets/js/gallery.js',
   './assets/js/app.js',
   './assets/vendor/mammoth.browser.min.js',
   './assets/vendor/jszip.min.js',

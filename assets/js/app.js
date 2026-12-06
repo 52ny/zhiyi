@@ -282,6 +282,7 @@
       return;
     }
     if (r.name === 'map') { navTo('map'); setCrumb('<span>功能地图</span>'); setTopActions(''); renderMap(view); return; }
+    if (r.name === 'gallery') { navTo('gallery'); setCrumb('<span>知识馆</span>'); setTopActions(''); cleanup = Z.Gallery.mount(view); return; }
     if (r.name === 'review') { navTo('review'); renderReview(view); return; }
     if (r.name === 'insights') { navTo('insights'); renderInsights(view, r); return; }
     if (r.name === 'lab') { navTo('lab'); setCrumb('<span>知识工坊</span>'); setTopActions(''); Z.Lab.mount(view); return; }
