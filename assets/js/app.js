@@ -283,6 +283,7 @@
     }
     if (r.name === 'map') { navTo('map'); setCrumb('<span>功能地图</span>'); setTopActions(''); renderMap(view); return; }
     if (r.name === 'gallery') { navTo('gallery'); setCrumb('<span>知识馆</span>'); setTopActions(''); cleanup = Z.Gallery.mount(view); return; }
+    if (r.name === 'notes') { navTo('notes'); setCrumb('<span>我的思考</span>'); setTopActions(''); cleanup = Z.Notes.mount(view, docs); return; }
     if (r.name === 'review') { navTo('review'); renderReview(view); return; }
     if (r.name === 'insights') { navTo('insights'); renderInsights(view, r); return; }
     if (r.name === 'lab') { navTo('lab'); setCrumb('<span>知识工坊</span>'); setTopActions(''); Z.Lab.mount(view); return; }
@@ -304,6 +305,7 @@
     setTopActions(`<button class="btn primary small" data-import><span data-ico="upload"></span>导入资料</button>`);
     const s = Z.Review.stats(docs);
     const highlights = docs.reduce((n, d) => n + (d.highlights || []).length, 0);
+    const noteCount = Z.Notes ? Z.Notes.load().length : 0;
     const filtered = docs.filter((d) => {
       if (homeFilter.type !== 'all' && d.type !== homeFilter.type) return false;
       if (homeFilter.q && !((d.title + ' ' + (d.blocks || []).slice(0, 4).map((b) => b.text).join(' ')).toLowerCase().includes(homeFilter.q.toLowerCase()))) return false;
@@ -347,6 +349,7 @@
         <div class="stat"><strong>${s.streak}</strong><span>连续复习天数</span></div>
       </section>
       <a class="home-ins" href="#/insights">${Z.icon('chart')} 复盘：未来 7 天到期、最该回看的资料与今日目标 <span>→</span></a>
+      <a class="home-ins" href="#/notes">${Z.icon('note')} 我的思考：${noteCount ? '已有 ' + noteCount + ' 条笔记' : '写下第一条读书笔记'}，可存草稿、可公开分享 <span>→</span></a>
 
       <section class="daily-slot" id="daily-slot"></section>
 
