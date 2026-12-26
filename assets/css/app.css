@@ -919,7 +919,11 @@ body.focus-mode .doc-head, body.focus-mode .doc-tabs { display: none; }
   border: 1px solid var(--line-soft); box-shadow: var(--shadow-lg);
   text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px;
 }
-.finish-ring { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.finish-ring { position: relative; width: 110px; height: 110px; margin: 4px auto 0; display: grid; place-items: center; color: var(--accent); }
+.finish-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.finish-ring > div { position: relative; display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
+.finish-ring strong { font-size: 20px; font-weight: 700; }
+.finish-ring span { font-size: 9.5px; color: var(--ink-3); }
 .finish-ring .ico { width: 34px; height: 34px; }
 .finish-card h2 { font-family: var(--font-serif); font-size: 23px; font-weight: 600; }
 .finish-quote { font-family: var(--font-serif); font-size: 14.5px; color: var(--ink-2); font-style: italic; line-height: 1.7; }

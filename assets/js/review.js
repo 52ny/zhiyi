@@ -262,6 +262,12 @@
     if (!s) return;
     document.removeEventListener('keydown', sessionKeys);
     let veil = Z.$('#session-veil');
+    if (!veil) {
+      veil = document.createElement('div');
+      veil.id = 'session-veil';
+      veil.className = 'session-veil';
+      document.body.appendChild(veil);
+    }
     const pct = Math.round(s.remembered / Math.max(1, s.done) * 100);
     veil.innerHTML = `<div class="session finish">
       <div class="finish-card">
